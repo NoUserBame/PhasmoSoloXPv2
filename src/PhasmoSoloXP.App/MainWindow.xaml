@@ -1,0 +1,160 @@
+<Window x:Class="PhasmoSoloXP.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="PhasmoSoloXP" Height="820" Width="1280" MinHeight="700" MinWidth="1000"
+        Background="#0D1018" Foreground="#F3F4FA" WindowStartupLocation="CenterScreen">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <DockPanel Grid.Row="0" Margin="0,0,0,14">
+            <StackPanel>
+                <TextBlock Text="PHASMO SOLO XP" FontSize="24" FontWeight="Bold" />
+                <TextBlock Text="Помощник расследования · улики и поведение подтверждает игрок"
+                           Foreground="#9AA4BA" Margin="0,4,0,0" />
+            </StackPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="Оверлей" Click="OpenOverlay_Click" />
+                <Button Content="Снимок области" Click="Capture_Click" />
+            </StackPanel>
+        </DockPanel>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="350" />
+                <ColumnDefinition Width="14" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <Border Background="{StaticResource PanelBrush}" CornerRadius="12" Padding="16" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="ТЕКУЩЕЕ РАССЛЕДОВАНИЕ" FontSize="12" FontWeight="Bold" Foreground="#AAB4CA" />
+                            <TextBlock x:Name="SessionStatus" Text="Не начато" Margin="0,9,0,4" FontSize="16" FontWeight="SemiBold" />
+                            <TextBlock Text="Карта" Foreground="#AAB4CA" Margin="0,8,0,0" />
+                            <ComboBox x:Name="MapPicker" IsEditable="True" StaysOpenOnEdit="True" />
+                            <TextBlock Text="Комната призрака (введите вручную)" Foreground="#AAB4CA" Margin="0,5,0,0" />
+                            <TextBox x:Name="RoomInput" />
+                            <TextBlock Text="Сложность" Foreground="#AAB4CA" Margin="0,5,0,0" />
+                            <ComboBox x:Name="DifficultyPicker" SelectionChanged="Difficulty_Changed" />
+                            <TextBlock x:Name="CustomEvidenceLabel" Text="Улик настраиваемой сложности" Foreground="#AAB4CA" Visibility="Collapsed" />
+                            <ComboBox x:Name="CustomEvidencePicker" Visibility="Collapsed"
+                                      SelectionChanged="Difficulty_Changed" />
+                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                <Button x:Name="StartButton" Content="Начать" Click="Start_Click" />
+                                <Button x:Name="EndButton" Content="Завершить контракт" Click="End_Click" IsEnabled="False" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
+                                <TextBlock Text="XP:" VerticalAlignment="Center" Foreground="#AAB4CA" />
+                                <TextBox x:Name="ContractExperience" Width="75" Text="0" />
+                                <CheckBox x:Name="ContractSuccessful" Content="Успех" IsChecked="True"
+                                          VerticalAlignment="Center" Foreground="#C5CCDA" Margin="8,3" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                    <Border Background="{StaticResource PanelBrush}" CornerRadius="12" Padding="16">
+                        <StackPanel>
+                            <TextBlock Text="УЛИКИ" FontSize="14" FontWeight="Bold" Margin="0,0,0,7" />
+                            <ItemsControl x:Name="EvidenceList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <CheckBox Content="{Binding Name}"
+                                                  IsChecked="{Binding IsChecked, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                  Checked="EvidenceCheckbox_Changed"
+                                                  Unchecked="EvidenceCheckbox_Changed"
+                                                  Foreground="#E7EAF2" Margin="2,4" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock Text="Распознавание улик по изображению не включено. Все наблюдения вводятся вручную."
+                                       TextWrapping="Wrap" Foreground="#E0B56D" Margin="0,10,0,0" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="2*" />
+                    <RowDefinition Height="14" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="14" />
+                    <RowDefinition Height="170" />
+                </Grid.RowDefinitions>
+                <Border Grid.Row="0" Background="{StaticResource PanelBrush}" CornerRadius="12" Padding="16">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Top">
+                            <TextBlock Text="ВОЗМОЖНЫЕ ПРИЗРАКИ" FontSize="14" FontWeight="Bold" />
+                            <TextBlock x:Name="CandidateSummary" Text="Выберите улики, чтобы сузить список."
+                                       Foreground="#9AA4BA" Margin="0,5,0,10" />
+                        </StackPanel>
+                        <ListBox x:Name="CandidateList" Background="Transparent" BorderThickness="0"
+                                 Foreground="#F3F4FA" SelectionChanged="Candidate_Changed"
+                                 ScrollViewer.VerticalScrollBarVisibility="Auto">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="#202638" CornerRadius="8" Padding="10" Margin="2">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Ghost.Name}" FontSize="15" FontWeight="SemiBold"
+                                                       VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="1" Text="{Binding Probability, StringFormat={}{0:0.0}%}"
+                                                       Foreground="#9E91FF" FontWeight="Bold" VerticalAlignment="Center" />
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+                </Border>
+                <Border Grid.Row="2" Background="{StaticResource PanelBrush}" CornerRadius="12" Padding="16">
+                    <StackPanel>
+                        <TextBlock Text="ПОВЕДЕНИЕ ВЫБРАННОГО КАНДИДАТА" FontSize="14" FontWeight="Bold" />
+                        <TextBlock x:Name="BehaviorText" Text="Наблюдения — дополнительная подсказка, а не доказательство."
+                                   Foreground="#C5CCDA" TextWrapping="Wrap" Margin="0,10,0,0" />
+                        <TextBlock x:Name="BehaviorEvidenceText" Foreground="#9AA4BA" TextWrapping="Wrap" Margin="0,8,0,0" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Row="4" Background="{StaticResource PanelBrush}" CornerRadius="12" Padding="16">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="330" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="ОПЫТ И СТАТИСТИКА" FontSize="14" FontWeight="Bold" />
+                            <TextBlock x:Name="StatisticsText" Text="Контракты: 0 · Успех: 0% · XP: 0"
+                                       Foreground="#C5CCDA" Margin="0,12,0,0" />
+                            <TextBlock Text="Опыт и исход вводятся вручную; расчёт XP игры не подменяется догадками."
+                                       Foreground="#9AA4BA" TextWrapping="Wrap" Margin="0,7,10,0" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1">
+                            <TextBlock Text="Голосовые уведомления (SAPI)" FontWeight="SemiBold" />
+                            <CheckBox x:Name="VoiceEnabled" Content="Включить русский голос, если установлен системный голос"
+                                      Foreground="#C5CCDA" Margin="3,8" Checked="VoiceSetting_Changed"
+                                      Unchecked="VoiceSetting_Changed" />
+                            <TextBlock Text="Громкость" Foreground="#9AA4BA" />
+                            <Slider x:Name="VoiceVolume" Minimum="0" Maximum="100" Value="80"
+                                    ValueChanged="VoiceSetting_Changed" />
+                            <TextBlock Text="Скорость речи" Foreground="#9AA4BA" Margin="0,4,0,0" />
+                            <Slider x:Name="VoiceRate" Minimum="-5" Maximum="5" Value="0"
+                                    ValueChanged="VoiceSetting_Changed" />
+                            <TextBlock Text="Прозрачность оверлея" Foreground="#9AA4BA" Margin="0,4,0,0" />
+                            <Slider x:Name="OverlayOpacity" Minimum="0.35" Maximum="1" Value="0.9"
+                                    ValueChanged="OverlayOpacity_Changed" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <TextBlock Grid.Row="2" x:Name="FooterStatus"
+                   Text="База: Phasmophobia 0.15.1.0 (27 призраков). Проверяйте актуальность после обновлений игры."
+                   Foreground="#7F8AA2" Margin="2,12,0,0" />
+    </Grid>
+</Window>
