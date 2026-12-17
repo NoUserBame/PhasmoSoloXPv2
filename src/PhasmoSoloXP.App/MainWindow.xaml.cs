@@ -75,7 +75,10 @@ public partial class MainWindow : Window
         ModePicker.SelectedIndex = 0;
         ModePicker.DisplayMemberPath = nameof(ModeOption.DisplayName);
         foreach (var equipment in Enum.GetValues<EquipmentType>())
-            _inventoryOptions.Add(new InventoryOption(equipment, EquipmentDisplayName(equipment)));
+        {
+            var profile = EquipmentCatalog.All.Single(item => item.Equipment == equipment);
+            _inventoryOptions.Add(new InventoryOption(equipment, profile.DisplayName));
+        }
         InventoryList.ItemsSource = _inventoryOptions;
 
         foreach (var evidence in GhostDatabase.EvidenceTypes)
@@ -85,6 +88,7 @@ public partial class MainWindow : Window
             _evidenceOptions.Add(option);
         }
         EvidenceList.ItemsSource = _evidenceOptions;
+        FooterStatus.Text = GameVersionInfo.CheckFreshness(null).Message;
         RefreshProcesses();
         _gameMonitor.Tick += GameMonitor_Tick;
         _gameMonitor.Start();
@@ -142,6 +146,16 @@ public partial class MainWindow : Window
             { Difficulty: InvestigationDifficulty.Custom };
         CustomEvidenceLabel.Visibility = isCustom ? Visibility.Visible : Visibility.Collapsed;
         CustomEvidencePicker.Visibility = isCustom ? Visibility.Visible : Visibility.Collapsed;
+        if (DifficultyPicker.SelectedItem is DifficultyProfile profile)
+        {
+            var slots = profile.Difficulty == InvestigationDifficulty.Custom &&
+                        CustomEvidencePicker.SelectedItem is int customSlots
+                ? DifficultyManager.GetProfile(profile.Difficulty, customSlots).EvidenceSlots
+                : profile.EvidenceSlots;
+            DifficultyDataNote.Text =
+                $"{profile.DisplayName}: {slots} улик. Подготовка, рассудок, скорость охоты и награды " +
+                "для этой сложности не подтверждены источниками и не рассчитываются.";
+        }
         RefreshCandidates(announce: true);
     }
 
@@ -281,22 +295,16 @@ public partial class MainWindow : Window
                 _inventoryOptions.Where(item => item.IsDeployed).Select(item => item.Equipment).ToHashSet());
             var observed = _evidenceOptions.Where(option => option.IsChecked)
                 .Select(option => option.Evidence).ToHashSet();
-            var missingEvidence = GhostDatabase.EvidenceTypes
-                .Where(evidence => !observed.Contains(evidence)).ToArray();
             var candidates = CandidateList.Items.Cast<GhostCandidate>()
                 .Select(candidate => candidate.Ghost)
                 .ToArray();
-            var candidateEvidence = candidates
-                .SelectMany(ghost => ghost.Evidence)
-                .Distinct()
-                .ToArray();
             var profile = (DifficultyProfile)DifficultyPicker.SelectedItem;
 
-            var plan = _inventoryManager.Plan(
+            var plan = _inventoryManager.PlanForCandidates(
                 inventory,
                 goal.Goal,
-                missingEvidence,
-                candidateEvidence,
+                observed.ToArray(),
+                candidates,
                 profile.EvidenceSlots);
 
             var firstTrip = plan.FirstTrip.Count == 0 ? "ничего" :
@@ -308,6 +316,8 @@ public partial class MainWindow : Window
             var tripCount = plan.EstimatedTrips?.ToString() ?? "освободить слоты";
             InventoryPlanText.Text =
                 $"Карта: {MapPicker.Text}. Сложность: {profile.DisplayName}. " +
+                $"Уже есть: {string.Join(", ", plan.AlreadyHave.Select(EquipmentDisplayName).DefaultIfEmpty("ничего"))}. " +
+                $"Приоритеты: {string.Join(", ", plan.PrioritizedItems.Select(item => $"{item.Priority}. {EquipmentDisplayName(item.Equipment)} ({item.Reason})"))}. " +
                 $"Принести сейчас: {firstTrip}. Следующими походами: {laterTrips}. " +
                 $"Недоступно: {unavailable}. Походов: {tripCount}. {plan.Explanation}";
         }
@@ -413,21 +423,9 @@ public partial class MainWindow : Window
             DecisionLog.Items.RemoveAt(DecisionLog.Items.Count - 1);
     }
 
-    private static string EquipmentDisplayName(EquipmentType equipment) => equipment switch
-    {
-        EquipmentType.Thermometer => "Термометр",
-        EquipmentType.EmfReader => "EMF-ридер",
-        EquipmentType.SpiritBox => "Spirit Box",
-        EquipmentType.UltravioletLight => "УФ-фонарь",
-        EquipmentType.WritingBook => "Книга",
-        EquipmentType.DotsProjector => "D.O.T.S.",
-        EquipmentType.VideoCamera => "Видеокамера",
-        EquipmentType.SmudgeSticks => "Благовоние",
-        EquipmentType.Lighter => "Зажигалка",
-        EquipmentType.Crucifix => "Распятие",
-        EquipmentType.Salt => "Соль",
-        _ => throw new ArgumentOutOfRangeException(nameof(equipment))
-    };
+    private static string EquipmentDisplayName(EquipmentType equipment) =>
+        EquipmentCatalog.All.SingleOrDefault(item => item.Equipment == equipment)?.DisplayName
+        ?? equipment.ToString();
 
     private async void End_Click(object sender, RoutedEventArgs e)
     {

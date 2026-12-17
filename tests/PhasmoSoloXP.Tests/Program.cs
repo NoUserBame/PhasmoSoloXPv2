@@ -9,11 +9,15 @@ using PhasmoSoloXP.Core.XP;
 
 var checks = new (string Name, Action Run)[]
 {
-    ("reference database contains 27 unique ghosts with three real clues", TestDatabase),
+    ("0.21 reference roster contains 30 ghost profiles", TestDatabase),
     ("Mimic fake orbs do not count as real evidence", TestMimic),
     ("impossible clue combination returns no candidates", TestImpossibleEvidence),
     ("limited evidence still retains compatible candidates", TestLimitedEvidence),
+    ("all evidence subsets retain the source ghost at each available slot count", TestEvidenceCombinations),
     ("difficulty evidence counts are explicit", TestDifficultyProfiles),
+    ("version marker warns about known newer game release", TestVersionInfo),
+    ("ghost database JSON round-trips with version and count validation", TestGhostSerialization),
+    ("map and equipment inventories match the versioned reference", TestMapAndEquipmentCatalog),
     ("evidence advisor recommends a discriminating check", TestEvidenceAdvisor),
     ("process manager handles absent game safely", TestProcessManager),
     ("shared dark ComboBox template is present", TestComboBoxStyle),
@@ -47,10 +51,15 @@ return failures.Count == 0 ? 0 : 1;
 
 static void TestDatabase()
 {
-    Equal(27, GhostDatabase.All.Count);
+    Equal("0.21.0.0", GhostDatabase.SourceVersion);
+    Equal(GameVersionInfo.ExpectedGhostCount, GhostDatabase.All.Count);
     Equal(GhostDatabase.All.Count, GhostDatabase.All.Select(ghost => ghost.Name).Distinct().Count());
     True(GhostDatabase.All.All(ghost => ghost.Evidence.Count == 3));
     True(GhostDatabase.All.All(ghost => !string.IsNullOrWhiteSpace(ghost.Behavior)));
+    True(GhostDatabase.All.All(ghost => !string.IsNullOrWhiteSpace(ghost.HuntThreshold)));
+    True(GhostDatabase.All.Any(ghost => ghost.Name == "Aswang"));
+    True(GhostDatabase.All.Any(ghost => ghost.Name == "Deildegast"));
+    True(GhostDatabase.All.Any(ghost => ghost.Name == "Kormos"));
 }
 
 static void TestMimic()
@@ -84,6 +93,9 @@ static void TestImpossibleEvidence()
 static void TestLimitedEvidence()
 {
     var engine = new EvidenceEngine();
+    Equal(GameVersionInfo.ExpectedGhostCount,
+        engine.FindCandidates([], InvestigationDifficulty.Custom, 0).Count);
+
     var nightmare = engine.FindCandidates(
         [EvidenceType.Dots, EvidenceType.GhostOrb],
         InvestigationDifficulty.Nightmare);
@@ -93,6 +105,86 @@ static void TestLimitedEvidence()
         [EvidenceType.Dots, EvidenceType.GhostOrb],
         InvestigationDifficulty.Insanity);
     True(insanity.Count == 0);
+
+    var goryoWithoutGuaranteed = engine.FindCandidates(
+        [EvidenceType.EmfLevel5, EvidenceType.Ultraviolet],
+        InvestigationDifficulty.Nightmare);
+    True(goryoWithoutGuaranteed.All(candidate => candidate.Ghost.Name != "Goryo"));
+    var goryoWithGuaranteed = engine.FindCandidates(
+        [EvidenceType.Dots, EvidenceType.EmfLevel5],
+        InvestigationDifficulty.Nightmare);
+    True(goryoWithGuaranteed.Any(candidate => candidate.Ghost.Name == "Goryo"));
+}
+
+static void TestEvidenceCombinations()
+{
+    var engine = new EvidenceEngine();
+    var types = GhostDatabase.EvidenceTypes.ToArray();
+    var combinations = Enumerable.Range(1, 3)
+        .SelectMany(size => Choose(types, size))
+        .ToArray();
+
+    foreach (var combination in combinations)
+    {
+        var standard = engine.FindCandidates(combination, InvestigationDifficulty.Professional);
+        True(standard.All(candidate => combination.All(evidence =>
+            candidate.Ghost.Evidence.Contains(evidence) || candidate.Ghost.SpecialEvidence.Contains(evidence))));
+        var expectedNames = GhostDatabase.All.Where(ghost =>
+                combination.Count(evidence => ghost.Evidence.Contains(evidence)) <= 3 &&
+                combination.All(evidence =>
+                    ghost.Evidence.Contains(evidence) || ghost.SpecialEvidence.Contains(evidence)))
+            .Select(ghost => ghost.Name)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        var actualNames = standard.Select(candidate => candidate.Ghost.Name)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        True(expectedNames.SequenceEqual(actualNames, StringComparer.Ordinal));
+
+        foreach (var difficulty in Enum.GetValues<InvestigationDifficulty>())
+        {
+            var slots = difficulty == InvestigationDifficulty.Custom ? 3 : difficulty.EvidenceSlots();
+            if (combination.Length > slots)
+                continue;
+            var candidates = engine.FindCandidates(combination, difficulty, slots);
+            var expectedForDifficulty = GhostDatabase.All.Where(ghost =>
+                    combination.Count(evidence => ghost.Evidence.Contains(evidence)) <= slots &&
+                    (slots == 3 ||
+                     ghost.GuaranteedEvidence is not { } guaranteed ||
+                     combination.Count(evidence => ghost.Evidence.Contains(evidence)) < slots ||
+                     combination.Contains(guaranteed)) &&
+                    combination.All(evidence =>
+                        ghost.Evidence.Contains(evidence) || ghost.SpecialEvidence.Contains(evidence)))
+                .Select(ghost => ghost.Name)
+                .Order(StringComparer.Ordinal)
+                .ToArray();
+            True(expectedForDifficulty.SequenceEqual(
+                candidates.Select(candidate => candidate.Ghost.Name).Order(StringComparer.Ordinal),
+                StringComparer.Ordinal));
+        }
+    }
+
+    var fourClueMimic = engine.FindCandidates(
+        [EvidenceType.SpiritBox, EvidenceType.Ultraviolet,
+            EvidenceType.FreezingTemperatures, EvidenceType.GhostOrb],
+        InvestigationDifficulty.Professional);
+    Equal(1, fourClueMimic.Count);
+    Equal("The Mimic", fourClueMimic[0].Ghost.Name);
+}
+
+static IEnumerable<EvidenceType[]> Choose(EvidenceType[] input, int count, int start = 0)
+{
+    if (count == 0)
+    {
+        yield return [];
+        yield break;
+    }
+
+    for (var index = start; index <= input.Length - count; index++)
+    {
+        foreach (var tail in Choose(input, count - 1, index + 1))
+            yield return [input[index], .. tail];
+    }
 }
 
 static void TestExperience()
@@ -125,8 +217,58 @@ static void TestDifficultyProfiles()
     Equal(2, DifficultyManager.GetProfile(InvestigationDifficulty.Nightmare).EvidenceSlots);
     Equal(1, DifficultyManager.GetProfile(InvestigationDifficulty.Insanity).EvidenceSlots);
     Equal(0, DifficultyManager.GetProfile(InvestigationDifficulty.Custom, 0).EvidenceSlots);
+    True(DifficultyManager.Profiles.All(profile => !profile.ParametersVerified));
+    True(DifficultyManager.Profiles.All(profile => profile.PreparationTimeMinutes is null));
+    True(DifficultyManager.Profiles.All(profile => profile.RewardMultiplier is null));
     Throws<ArgumentOutOfRangeException>(() =>
         DifficultyManager.GetProfile(InvestigationDifficulty.Custom, 4));
+}
+
+static void TestVersionInfo()
+{
+    Equal("0.21.0.0", GameVersionInfo.TargetVersion);
+    Equal(4, GameVersionInfo.Sources.Count);
+    Equal(GameDataFreshness.Current,
+        GameVersionInfo.CheckFreshness("0.21.0.0").Freshness);
+    Equal(GameDataFreshness.VersionMismatch,
+        GameVersionInfo.CheckFreshness("0.21.1.0").Freshness);
+    Equal(GameDataFreshness.Unknown,
+        GameVersionInfo.CheckFreshness(null).Freshness);
+    True(GameVersionInfo.CheckFreshness(null).Message.Contains("0.21.1.0", StringComparison.Ordinal));
+}
+
+static void TestGhostSerialization()
+{
+    var json = GhostDatabaseSerializer.Serialize();
+    var snapshot = GhostDatabaseSerializer.Deserialize(json);
+    Equal(GameVersionInfo.TargetVersion, snapshot.GameVersion);
+    Equal(GameVersionInfo.ExpectedGhostCount, snapshot.GhostCount);
+    Equal(GameVersionInfo.ExpectedGhostCount, snapshot.Ghosts.Count);
+    True(snapshot.Ghosts.Single(ghost => ghost.Name == "The Mimic")
+        .FakeEvidence.Contains(EvidenceType.GhostOrb));
+    Throws<System.Text.Json.JsonException>(() =>
+        GhostDatabaseSerializer.Deserialize(json.Replace("0.21.0.0", "0.20.0.0", StringComparison.Ordinal)));
+    Throws<System.Text.Json.JsonException>(() =>
+        GhostDatabaseSerializer.Deserialize(json.Replace("\"GhostCount\": 30", "\"GhostCount\": 29", StringComparison.Ordinal)));
+}
+
+static void TestMapAndEquipmentCatalog()
+{
+    Equal(GameVersionInfo.ExpectedBaseMapCount + GameVersionInfo.ExpectedRestrictedMapVariantCount,
+        MapDatabase.Maps.Count);
+    Equal(GameVersionInfo.ExpectedBaseMapCount,
+        MapDatabase.Profiles.Count(map => !map.IsRestrictedVariant));
+    Equal(GameVersionInfo.ExpectedRestrictedMapVariantCount,
+        MapDatabase.Profiles.Count(map => map.IsRestrictedVariant));
+    True(MapDatabase.Maps.Contains("Nell's Diner"));
+    True(MapDatabase.Maps.Contains("42 Edgefield Road"));
+    Equal(17, RoomDatabase.Entries.Count);
+    True(RoomDatabase.Find("42 Edgefield Road")?.HasVerifiedRoomPlan == false);
+    Equal(GameVersionInfo.ExpectedPortableEquipmentCount, EquipmentCatalog.All.Count);
+    Equal(GameVersionInfo.ExpectedPortableEquipmentCount, Enum.GetValues<EquipmentType>().Length);
+    True(EquipmentCatalog.All.All(profile => profile.TierCount == 3));
+    True(EquipmentCatalog.All.Any(profile => profile.Equipment == EquipmentType.DowsingRods));
+    True(EquipmentCatalog.All.Any(profile => profile.Equipment == EquipmentType.SoundRecorder));
 }
 
 static void TestEvidenceAdvisor()
@@ -234,6 +376,12 @@ static void TestInventoryPlanner()
         new InventorySnapshot(2, new HashSet<EquipmentType>(), new HashSet<EquipmentType>(), new HashSet<EquipmentType>()),
         InvestigationGoal.PrepareForHunt);
     Equal(3, missing.Unavailable.Count);
+
+    var noCandidates = planner.PlanForCandidates(
+        snapshot, InvestigationGoal.FindMissingEvidence, [],
+        Array.Empty<GhostProfile>(), 3);
+    Equal(0, noCandidates.PrioritizedItems.Count);
+    True(noCandidates.Explanation.Contains("кандидатов нет", StringComparison.Ordinal));
 }
 
 static void TestAutonomySafety()

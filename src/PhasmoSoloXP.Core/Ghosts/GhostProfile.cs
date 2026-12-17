@@ -7,7 +7,10 @@ public sealed record GhostProfile(
     IReadOnlySet<EvidenceType> Evidence,
     string Behavior,
     EvidenceType? GuaranteedEvidence = null,
-    IReadOnlySet<EvidenceType>? FakeEvidence = null)
+    IReadOnlySet<EvidenceType>? FakeEvidence = null,
+    string HuntThreshold = "50%",
+    string HuntSpeed = "1.7 m/s",
+    string SpecialMechanic = "")
 {
     public IReadOnlySet<EvidenceType> SpecialEvidence =>
         FakeEvidence ?? (IReadOnlySet<EvidenceType>)new HashSet<EvidenceType>();

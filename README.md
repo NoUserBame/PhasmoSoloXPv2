@@ -2,30 +2,39 @@
 
 Windows 10/11 x64 WPF companion for manually tracking a Phasmophobia investigation. It does not read game memory, inject into the game, send gameplay input, or interact with anti-cheat.
 
-## Implemented
+## Game data version
 
-- Evidence elimination, difficulty-aware evidence limits, and a next-evidence recommendation based on how well a clue splits the remaining candidates.
-- A 27-ghost reference set with Mimic fake Ghost Orbs modeled separately.
-- Six difficulty labels. Only evidence count is modeled: Amateur/Intermediate/Professional = 3, Nightmare = 2, Insanity = 1, Custom = user-selected 0–3. Preparation time, sanity, reward multipliers, and other contract settings are not read from the game.
-- RoomFinder ranks manually recorded room signals. It deduplicates repeated signal types and requires multiple independent signal types before marking a room as supported; this is a prioritization heuristic, not room confirmation.
-- InventoryManager plans a loadout and pickup trips from user-entered carried, deployed, and available equipment.
-- MapManager can build routes from manually observed passages; it contains no fabricated floor plans.
-- Assisted investigation planner, action log, pause/stop/emergency-stop states, and a guarded controller. Assisted mode suggests; the user performs the action.
-- XP/minute from contracts with recorded durations. XPOptimizer ranks offers only when reward, duration, and success-rate estimates are provided; unknown risk is not guessed.
-- Contract history and settings persist under `%AppData%\PhasmoSoloXP`.
-- Movable always-on-top overlay, optional Windows SAPI speech, and manual desktop-region screenshot capture.
-- Process connection card searches for `Phasmophobia.exe`, can show PID/window diagnostics, and captures the selected window instead of a manually entered desktop rectangle. The process must remain running and have a visible main window.
-- A single WPF ComboBox style controls the normal, hover, popup, selected, and toggle-arrow states in all current dropdowns.
+The target dataset is **Phasmophobia 0.21.0.0**, verified on **2026-12-17**. The official December 8, 2026 announcement documents the 42 Edgefield Road rework and other changes. A later official **0.21.1.0** patch was released on December 17, 2026, so this 0.21.0.0 database may not exactly describe the currently updated game. The application cannot read the game version; it displays this warning rather than claiming a match.
 
-## Not implemented / safety limits
+The 0.21.0.0 community reference set contains **30 ghost profiles**, **13 base maps plus 4 restricted map variants**, and **22 portable equipment items** (3 tiers in the reference catalog). Its roster includes Aswang, Deildegast, and Kormos. The Mimic's extra Ghost Orb is represented as fake evidence, separate from its three primary clues.
 
-- Autonomous mode is deliberately blocked: there is no validated screen-state recognizer or game-input backend. The capture button only displays a screenshot; it does not detect game state, rooms, clues, menus, or loss of focus. Emergency Stop controls this helper only.
-- Game menus, contract selection, journal entry, evidence reading, item pickup/use, movement, doors, and contract completion remain manual.
-- The reference data is for patch **0.15.1.0 (December 2025)** and contains **27** ghosts, not the requested 30. No unsupported ghost profiles were invented.
-- The map list is incomplete; room lists and floor plans are not bundled. MapManager only uses passages entered during the session.
-- Difficulty values beyond evidence count, custom-contract UI reading, reward multipliers, prestige formulas, and bonus-objective recognition are not implemented.
-- Behavior notes are qualitative and do not alter candidate ranking. Displayed candidate shares are equal weights, not calibrated in-game probabilities.
-- Russian speech requires an installed Russian Windows SAPI voice and is off by default.
+## Updated in this dataset
+
+- Ghost evidence, guaranteed evidence, fake Mimic orb, hunt threshold ranges, source-listed speed ranges, and qualitative behavior notes.
+- Evidence combination filtering for the three evidence-count presets and custom 0–3 slots. Nightmare/Insanity missing evidence is not treated as negative evidence.
+- Map catalog includes Nell's Diner, the Edgefield rework, and the restricted variants found in the cited reference.
+- Equipment catalog includes 22 portable tools. Equipment plans account for selected difficulty evidence slots, remaining compatible ghosts, carried/deployed equipment, stock, and free carrying slots; item priority is deterministic and explained.
+- 42 Edgefield notes reflect the official patch announcement: its base layout is similar, but the kitchen and basement were redesigned. The patch announcement does not publish a complete canonical room/route list, so no room layout is fabricated.
+- Versioned JSON ghost database export validates the target version, profile count, unique names, and three primary evidence types.
+
+## Data limits — not represented as confirmed
+
+- Official 0.21.0.0 patch notes do not publish a complete ghost-stat table. Ghost-level evidence, hunt thresholds, speed notes, maps, and equipment descriptions come from the cited community reference and its linked wiki material; these are not developer-authored guarantees.
+- Difficulty profiles confirm only evidence-slot counts (Amateur/Intermediate/Professional 3, Nightmare 2, Insanity 1, Custom 0–3). Preparation time, starting sanity, hunt settings, drain rates, equipment restrictions, doors/exits, and reward multipliers are left `null` because the reviewed 0.21.0.0 sources did not establish them.
+- Equipment catalog establishes item names, starter/optional grouping, and three tiers, not a fully verified tier-by-tier stat sheet.
+- RoomDatabase lists supported map variants but intentionally has no room-name or route plans: the cited source and official patch notes are insufficient to validate every room and connection. RoomFinder uses player-entered observations and observed passages.
+- XPOptimizer ranks only user-provided reward, duration, and success-rate estimates. It does not calculate the game's XP, bonus objectives, photo rewards, prestige progression, or custom multipliers.
+- Current behavior notes are qualitative; they do not increase or decrease candidate scores. Candidate percentages are equal shares, not calibrated game probabilities.
+- Screenshot capture displays the selected game window; automatic OCR and game-state interpretation are not implemented. Autonomous gameplay remains disabled.
+
+## Sources checked on 2026-12-17
+
+- Official Kinetic Games Steam announcement, **v0.21.0.0**, December Update Patch Notes: https://store.steampowered.com/news/app/739630/view/1851095567591013
+- Official Kinetic Games Steam announcement, **v0.21.1.0** Patch Notes: https://store.steampowered.com/news/app/739630/view/1852363463733619
+- Community ghost, map, and equipment reference, commit `490db4d` (dated December 2026): https://github.com/slizzedxtr/dxtrslizze/tree/490db4d55e124132478fd0d24faf57e7ed9ed4d0/phasmophobia
+- Community version tracker, commit `c886d4e`, linking the Steam v0.21.0.0 announcement: https://github.com/greemeister/greemeister.github.io/blob/c886d4e943bef46732192a7bc074a9995613f005/EvidenceTracker/js/version.mjs
+
+The official changelog is authoritative for the 0.21.0.0 release and Edgefield changes. The community references supply the expanded roster/equipment/map index; any details not corroborated by official patch notes remain community-sourced, not official.
 
 ## Build and run
 

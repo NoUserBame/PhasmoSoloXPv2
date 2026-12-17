@@ -24,6 +24,12 @@ public sealed class EvidenceEngine
             if (actualEvidenceFound > availableSlots)
                 return false;
 
+            if (availableSlots is > 0 and < 3 &&
+                ghost.GuaranteedEvidence is { } guaranteed &&
+                actualEvidenceFound == availableSlots &&
+                !observed.Contains(guaranteed))
+                return false;
+
             return observed.All(evidence =>
                 ghost.Evidence.Contains(evidence) || ghost.SpecialEvidence.Contains(evidence));
         }).ToArray();

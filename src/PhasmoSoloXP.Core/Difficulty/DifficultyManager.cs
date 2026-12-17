@@ -7,7 +7,13 @@ public sealed record DifficultyProfile(
     string DisplayName,
     int EvidenceSlots,
     bool EvidenceCountIsConfigurable,
-    string Note);
+    string Note,
+    int? PreparationTimeMinutes,
+    double? StartingSanityPercent,
+    double? HuntSanityThresholdPercent,
+    double? SanityDrainMultiplier,
+    double? RewardMultiplier,
+    bool ParametersVerified);
 
 public static class DifficultyManager
 {
@@ -27,7 +33,13 @@ public static class DifficultyManager
             slots,
             difficulty == InvestigationDifficulty.Custom,
             difficulty == InvestigationDifficulty.Custom
-                ? "Число улик задано вручную; остальные параметры контракта не считываются."
-                : "Отображается только число улик. Остальные параметры сложности не считываются.");
+                ? "Число улик задаётся вручную. Другие Custom-параметры можно менять в игре, но это приложение их не считывает."
+                : "Для версии 0.21.0.0 здесь подтверждено только число улик. Остальные параметры не подтверждены и оставлены неизвестными.",
+            PreparationTimeMinutes: null,
+            StartingSanityPercent: null,
+            HuntSanityThresholdPercent: null,
+            SanityDrainMultiplier: null,
+            RewardMultiplier: null,
+            ParametersVerified: false);
     }
 }

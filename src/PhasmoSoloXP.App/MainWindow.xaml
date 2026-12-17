@@ -63,6 +63,9 @@
                             <TextBlock x:Name="CustomEvidenceLabel" Text="Улик настраиваемой сложности" Foreground="#AAB4CA" Visibility="Collapsed" />
                             <ComboBox x:Name="CustomEvidencePicker" Visibility="Collapsed"
                                       SelectionChanged="Difficulty_Changed" />
+                            <TextBlock x:Name="DifficultyDataNote"
+                                       Text="В базе версии 0.21.0.0 подтверждено только число улик; другие параметры не указаны."
+                                       Foreground="#E0B56D" TextWrapping="Wrap" Margin="4,4,4,0" />
                             <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                                 <Button x:Name="StartButton" Content="Начать" Click="Start_Click" />
                                 <Button x:Name="EndButton" Content="Завершить контракт" Click="End_Click" IsEnabled="False" />
@@ -249,7 +252,7 @@
         </Grid>
 
         <TextBlock Grid.Row="2" x:Name="FooterStatus"
-                   Text="База: Phasmophobia 0.15.1.0 (27 призраков). Проверяйте актуальность после обновлений игры."
+                   Text="Данные базы Phasmophobia 0.21.0.0 · версия игры автоматически не определена."
                    Foreground="#7F8AA2" Margin="2,12,0,0" />
     </Grid>
 </Window>
