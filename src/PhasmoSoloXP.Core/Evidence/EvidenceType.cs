@@ -13,10 +13,12 @@ public enum EvidenceType
 
 public enum InvestigationDifficulty
 {
-    Custom,
-    Standard,
+    Amateur,
+    Intermediate,
+    Professional,
     Nightmare,
-    Insanity
+    Insanity,
+    Custom,
 }
 
 public static class InvestigationDifficultyExtensions
@@ -25,7 +27,9 @@ public static class InvestigationDifficultyExtensions
     {
         return difficulty switch
         {
-            InvestigationDifficulty.Standard => 3,
+            InvestigationDifficulty.Amateur or
+                InvestigationDifficulty.Intermediate or
+                InvestigationDifficulty.Professional => 3,
             InvestigationDifficulty.Nightmare => 2,
             InvestigationDifficulty.Insanity => 1,
             InvestigationDifficulty.Custom when customSlots is >= 0 and <= 3 => customSlots,
@@ -34,6 +38,17 @@ public static class InvestigationDifficultyExtensions
             _ => throw new ArgumentOutOfRangeException(nameof(difficulty))
         };
     }
+
+    public static string DisplayName(this InvestigationDifficulty difficulty) => difficulty switch
+    {
+        InvestigationDifficulty.Amateur => "Любитель",
+        InvestigationDifficulty.Intermediate => "Средняя",
+        InvestigationDifficulty.Professional => "Профессионал",
+        InvestigationDifficulty.Nightmare => "Кошмар",
+        InvestigationDifficulty.Insanity => "Безумие",
+        InvestigationDifficulty.Custom => "Своя сложность",
+        _ => throw new ArgumentOutOfRangeException(nameof(difficulty))
+    };
 
     public static string DisplayName(this EvidenceType evidence) => evidence switch
     {

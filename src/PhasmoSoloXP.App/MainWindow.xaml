@@ -72,6 +72,80 @@
                                        TextWrapping="Wrap" Foreground="#E0B56D" Margin="0,10,0,0" />
                         </StackPanel>
                     </Border>
+                    <Border Background="{StaticResource PanelBrush}" CornerRadius="12" Padding="14" Margin="0,12,0,0">
+                        <StackPanel>
+                            <TextBlock Text="ПОИСК КОМНАТЫ · РУЧНЫЕ НАБЛЮДЕНИЯ" FontSize="12" FontWeight="Bold" />
+                            <ComboBox x:Name="RoomSignalPicker" Margin="0,8,0,3" />
+                            <Button Content="Записать сигнал для указанной комнаты" Click="AddRoomObservation_Click" />
+                            <TextBlock Text="Поддержка комнаты не является подтверждением. OCR и автоматический поиск отключены."
+                                       TextWrapping="Wrap" Foreground="#E0B56D" Margin="2,6" />
+                            <ItemsControl x:Name="RoomCandidatesList" />
+                            <TextBlock Text="Динамическая схема: записывайте только увиденные переходы."
+                                       Foreground="#AAB4CA" TextWrapping="Wrap" Margin="2,8,2,2" />
+                            <TextBox x:Name="PassageFromInput" ToolTip="Комната, откуда прошли" />
+                            <TextBox x:Name="PassageToInput" ToolTip="Комната, куда прошли" />
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="Записать проход" Click="RecordPassage_Click" />
+                                <Button Content="Найти маршрут" Click="FindRoute_Click" />
+                            </StackPanel>
+                            <TextBlock x:Name="MapRouteText" Text="Схема строится из записанных переходов."
+                                       Foreground="#C5CCDA" TextWrapping="Wrap" Margin="3,4" />
+                        </StackPanel>
+                    </Border>
+                    <Border Background="{StaticResource PanelBrush}" CornerRadius="12" Padding="14" Margin="0,12,0,0">
+                        <StackPanel>
+                            <TextBlock Text="ПЛАНИРОВЩИК СНАРЯЖЕНИЯ" FontSize="12" FontWeight="Bold" />
+                            <TextBlock Text="Отметьте доступные предметы и уже установленное оборудование."
+                                       TextWrapping="Wrap" Foreground="#9AA4BA" Margin="2,6" />
+                            <TextBlock Text="Предметов за раз" Foreground="#AAB4CA" />
+                            <ComboBox x:Name="InventorySlotsPicker" />
+                            <TextBlock Text="Цель" Foreground="#AAB4CA" />
+                            <ComboBox x:Name="InventoryGoalPicker" />
+                            <ItemsControl x:Name="InventoryList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="2,3">
+                                            <CheckBox Content="{Binding DisplayName}" IsChecked="{Binding IsAvailable, Mode=TwoWay}" />
+                                            <StackPanel Orientation="Horizontal" Margin="12,0,0,0">
+                                                <CheckBox Content="При себе" IsChecked="{Binding IsCarried, Mode=TwoWay}"
+                                                          Foreground="#AAB4CA" Margin="2" />
+                                                <CheckBox Content="Установлено" IsChecked="{Binding IsDeployed, Mode=TwoWay}"
+                                                          Foreground="#AAB4CA" Margin="8,2" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Button Content="Рассчитать поход за снаряжением" Click="PlanInventory_Click" />
+                            <TextBlock x:Name="InventoryPlanText" Text="План будет показан здесь."
+                                       TextWrapping="Wrap" Foreground="#C5CCDA" Margin="3,7" />
+                        </StackPanel>
+                    </Border>
+                    <Border Background="{StaticResource PanelBrush}" CornerRadius="12" Padding="14" Margin="0,12,0,0">
+                        <StackPanel>
+                            <TextBlock Text="РЕЖИМ ПОМОЩНИКА" FontSize="12" FontWeight="Bold" />
+                            <ComboBox x:Name="ModePicker" Margin="0,8,0,3" />
+                            <CheckBox x:Name="InvestigationConfirmed"
+                                      Foreground="#C5CCDA" Margin="3,6">
+                                <TextBlock Text="Я подтвердил, что игра в фокусе и открыт этап расследования"
+                                           TextWrapping="Wrap" />
+                            </CheckBox>
+                            <TextBlock Text="Автономное управление недоступно: распознавание состояния и игровой ввод не реализованы."
+                                       Foreground="#E0B56D" TextWrapping="Wrap" Margin="2,4" />
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="Start Bot" Click="StartBot_Click" />
+                                <Button Content="Пауза" Click="PauseBot_Click" />
+                                <Button Content="Stop" Click="StopBot_Click" />
+                            </StackPanel>
+                            <Button Content="АВАРИЙНАЯ ОСТАНОВКА" Background="#7C2C38"
+                                    Click="EmergencyStop_Click" />
+                            <TextBlock x:Name="BotStatusText" Text="Остановлен" Foreground="#C5CCDA" TextWrapping="Wrap" Margin="3,6" />
+                            <TextBlock x:Name="CurrentActionText" Text="Действие не выбрано."
+                                       Foreground="#9E91FF" TextWrapping="Wrap" Margin="3,4" />
+                            <ListBox x:Name="DecisionLog" Height="110" Background="#111521"
+                                     Foreground="#C5CCDA" BorderThickness="0" />
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
             </ScrollViewer>
 
@@ -128,9 +202,9 @@
                         </Grid.ColumnDefinitions>
                         <StackPanel>
                             <TextBlock Text="ОПЫТ И СТАТИСТИКА" FontSize="14" FontWeight="Bold" />
-                            <TextBlock x:Name="StatisticsText" Text="Контракты: 0 · Успех: 0% · XP: 0"
+                            <TextBlock x:Name="StatisticsText" Text="Контракты: 0 · Успех: 0% · XP: 0 · XP/мин: 0"
                                        Foreground="#C5CCDA" Margin="0,12,0,0" />
-                            <TextBlock Text="Опыт и исход вводятся вручную; расчёт XP игры не подменяется догадками."
+                            <TextBlock Text="XP/мин учитывает только вручную введённое время. Бонусы игры не угадываются."
                                        Foreground="#9AA4BA" TextWrapping="Wrap" Margin="0,7,10,0" />
                         </StackPanel>
                         <StackPanel Grid.Column="1">

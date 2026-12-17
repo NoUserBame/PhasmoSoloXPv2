@@ -1,29 +1,29 @@
 # PhasmoSoloXP
 
-Windows 10/11 x64 WPF assistant for manually tracking a Phasmophobia investigation. The application does not read game memory, inject into the game, or interact with anti-cheat.
+Windows 10/11 x64 WPF companion for manually tracking a Phasmophobia investigation. It does not read game memory, inject into the game, send gameplay input, or interact with anti-cheat.
 
-## What works
+## Implemented
 
-- Manual evidence checklist and deterministic candidate elimination for 27 ghost profiles.
-- Mimic's always-present fake Ghost Orb is modeled separately from its three real evidence types.
-- Standard, Nightmare, Insanity, and custom evidence-slot settings.
-- Candidate percentages show equal shares among evidence-compatible ghosts; they are **not** calibrated game probabilities and behavior observations do not change them.
-- Russian behavior notes and limited-evidence guaranteed clue references.
-- Map selection from the included map list, with editable map and room names.
-- Manual contract XP/outcome entry, JSON history, and summary statistics.
-- Movable, always-on-top overlay with adjustable opacity.
-- Windows desktop-region screenshot capture by manually entered screen coordinates.
-- Optional Windows SAPI speech notifications, using the system's installed voice.
-- User settings, contract history, and error log are stored under `%AppData%\PhasmoSoloXP`.
+- Evidence elimination, difficulty-aware evidence limits, and a next-evidence recommendation based on how well a clue splits the remaining candidates.
+- A 27-ghost reference set with Mimic fake Ghost Orbs modeled separately.
+- Six difficulty labels. Only evidence count is modeled: Amateur/Intermediate/Professional = 3, Nightmare = 2, Insanity = 1, Custom = user-selected 0–3. Preparation time, sanity, reward multipliers, and other contract settings are not read from the game.
+- RoomFinder ranks manually recorded room signals. It deduplicates repeated signal types and requires multiple independent signal types before marking a room as supported; this is a prioritization heuristic, not room confirmation.
+- InventoryManager plans a loadout and pickup trips from user-entered carried, deployed, and available equipment.
+- MapManager can build routes from manually observed passages; it contains no fabricated floor plans.
+- Assisted investigation planner, action log, pause/stop/emergency-stop states, and a guarded controller. Assisted mode suggests; the user performs the action.
+- XP/minute from contracts with recorded durations. XPOptimizer ranks offers only when reward, duration, and success-rate estimates are provided; unknown risk is not guessed.
+- Contract history and settings persist under `%AppData%\PhasmoSoloXP`.
+- Movable always-on-top overlay, optional Windows SAPI speech, and manual desktop-region screenshot capture.
 
-## Explicit limitations
+## Not implemented / safety limits
 
-- The included evidence database is referenced to Phasmophobia patch **0.15.1.0 (December 2025)** and contains **27**, not 30, verified ghost profiles. Do not treat it as current if the game has changed since that patch.
-- Screenshot capture only displays the selected image. Automatic OCR, clue detection, room recognition, and screen-based measurement are **not implemented**.
-- Room names are entered manually; map room lists are not bundled.
-- XP is entered from the contract screen. Automatic game XP calculation, prestige level tracking, and efficiency scoring are not implemented because no verified current formula is embedded.
-- SAPI speech depends on Windows and an installed Russian voice; speech is disabled by default.
-- Behavior notes are qualitative hints, not proof and not part of candidate probabilities.
+- Autonomous mode is deliberately blocked: there is no validated screen-state recognizer or game-input backend. The capture button only displays a screenshot; it does not detect game state, rooms, clues, menus, or loss of focus. Emergency Stop controls this helper only.
+- Game menus, contract selection, journal entry, evidence reading, item pickup/use, movement, doors, and contract completion remain manual.
+- The reference data is for patch **0.15.1.0 (December 2025)** and contains **27** ghosts, not the requested 30. No unsupported ghost profiles were invented.
+- The map list is incomplete; room lists and floor plans are not bundled. MapManager only uses passages entered during the session.
+- Difficulty values beyond evidence count, custom-contract UI reading, reward multipliers, prestige formulas, and bonus-objective recognition are not implemented.
+- Behavior notes are qualitative and do not alter candidate ranking. Displayed candidate shares are equal weights, not calibrated in-game probabilities.
+- Russian speech requires an installed Russian Windows SAPI voice and is off by default.
 
 ## Build and run
 
@@ -34,4 +34,4 @@ dotnet run --project src/PhasmoSoloXP.App/PhasmoSoloXP.App.csproj
 dotnet run --project tests/PhasmoSoloXP.Tests/PhasmoSoloXP.Tests.csproj
 ```
 
-The manual GitHub Actions workflow `Windows x64 Release` publishes a self-contained, single-file Windows x64 executable and uploads it as the `PhasmoSoloXP-win-x64` artifact. Run it from **Actions → Windows x64 Release → Run workflow**.
+The manually triggered **Windows x64 Release** GitHub Actions workflow builds and uploads a self-contained, single-file EXE artifact named `PhasmoSoloXP-win-x64`.

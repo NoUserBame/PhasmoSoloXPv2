@@ -6,13 +6,18 @@ public sealed record ContractRecord(
     string Room,
     string IdentifiedGhost,
     bool Successful,
-    int Experience);
+    int Experience,
+    string Difficulty = "Unknown",
+    double DurationMinutes = 0);
 
 public sealed record ExperienceStatistics(
     int Contracts,
     int SuccessfulContracts,
     int TotalExperience,
-    double SuccessRatePercent);
+    double SuccessRatePercent,
+    double TrackedMinutes,
+    int TrackedExperience,
+    double ExperiencePerMinute);
 
 public static class ExperienceTracker
 {
@@ -21,10 +26,19 @@ public static class ExperienceTracker
         ArgumentNullException.ThrowIfNull(records);
         var contracts = records.ToArray();
         var successful = contracts.Count(record => record.Successful);
+        var timedContracts = contracts
+            .Where(record => double.IsFinite(record.DurationMinutes) && record.DurationMinutes > 0)
+            .ToArray();
+        var trackedMinutes = timedContracts.Sum(record => record.DurationMinutes);
+        var trackedExperience = timedContracts.Sum(record => record.Experience);
+        var totalExperience = contracts.Sum(record => record.Experience);
         return new ExperienceStatistics(
             contracts.Length,
             successful,
-            contracts.Sum(record => record.Experience),
-            contracts.Length == 0 ? 0 : successful * 100d / contracts.Length);
+            totalExperience,
+            contracts.Length == 0 ? 0 : successful * 100d / contracts.Length,
+            trackedMinutes,
+            trackedExperience,
+            trackedMinutes == 0 ? 0 : trackedExperience / trackedMinutes);
     }
 }

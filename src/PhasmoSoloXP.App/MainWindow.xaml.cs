@@ -1,9 +1,12 @@
 using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Controls;
+using PhasmoSoloXP.Core.Autonomy;
 using PhasmoSoloXP.Core.Behavior;
+using PhasmoSoloXP.Core.Difficulty;
 using PhasmoSoloXP.Core.Evidence;
 using PhasmoSoloXP.Core.Ghosts;
+using PhasmoSoloXP.Core.Inventory;
 using PhasmoSoloXP.Core.Rooms;
 using PhasmoSoloXP.Core.XP;
 
@@ -13,10 +16,17 @@ public partial class MainWindow : Window
 {
     private readonly EvidenceEngine _evidenceEngine = new();
     private readonly BehaviorEngine _behaviorEngine = new();
+    private readonly RoomFinder _roomFinder = new();
+    private readonly MapManager _mapManager = new();
+    private readonly InventoryManager _inventoryManager = new();
+    private readonly AutonomousController _autonomousController = new();
+    private readonly InvestigationPlanner _investigationPlanner = new();
     private readonly ContractHistoryStore _historyStore = new(AppData.HistoryPath);
     private readonly SapiVoiceAssistant _voiceAssistant = new();
     private readonly List<ContractRecord> _history = [];
+    private readonly List<RoomObservation> _roomObservations = [];
     private readonly ObservableCollection<EvidenceOption> _evidenceOptions = [];
+    private readonly ObservableCollection<InventoryOption> _inventoryOptions = [];
     private OverlayWindow? _overlay;
     private AppSettings _settings = new();
     private DateTimeOffset? _startedAt;
@@ -29,10 +39,36 @@ public partial class MainWindow : Window
         InitializeComponent();
         MapPicker.ItemsSource = MapDatabase.Maps;
         MapPicker.SelectedIndex = 0;
-        DifficultyPicker.ItemsSource = Enum.GetValues<InvestigationDifficulty>();
-        DifficultyPicker.SelectedItem = InvestigationDifficulty.Standard;
+        DifficultyPicker.ItemsSource = DifficultyManager.Profiles;
+        DifficultyPicker.DisplayMemberPath = nameof(DifficultyProfile.DisplayName);
+        DifficultyPicker.SelectedItem = DifficultyManager.GetProfile(InvestigationDifficulty.Professional);
         CustomEvidencePicker.ItemsSource = Enumerable.Range(0, 4).ToArray();
         CustomEvidencePicker.SelectedItem = 3;
+        RoomSignalPicker.ItemsSource = Enum.GetValues<RoomSignal>()
+            .Select(signal => new RoomSignalOption(signal, RoomFinder.DisplayName(signal))).ToArray();
+        RoomSignalPicker.SelectedIndex = 0;
+        RoomSignalPicker.DisplayMemberPath = nameof(RoomSignalOption.DisplayName);
+        InventorySlotsPicker.ItemsSource = Enumerable.Range(1, 3).ToArray();
+        InventorySlotsPicker.SelectedItem = 3;
+        InventoryGoalPicker.ItemsSource = new[]
+        {
+            new InventoryGoalOption(InvestigationGoal.SearchForRoom, "Поиск комнаты"),
+            new InventoryGoalOption(InvestigationGoal.FindMissingEvidence, "Поиск улик"),
+            new InventoryGoalOption(InvestigationGoal.PrepareForHunt, "Подготовка к охоте")
+        };
+        InventoryGoalPicker.SelectedIndex = 0;
+        InventoryGoalPicker.DisplayMemberPath = nameof(InventoryGoalOption.DisplayName);
+        ModePicker.ItemsSource = new[]
+        {
+            new ModeOption(AutonomyMode.Manual, "Manual — только учёт"),
+            new ModeOption(AutonomyMode.Assisted, "Assisted — подсказки, действие игрока"),
+            new ModeOption(AutonomyMode.Autonomous, "Autonomous — недоступен")
+        };
+        ModePicker.SelectedIndex = 0;
+        ModePicker.DisplayMemberPath = nameof(ModeOption.DisplayName);
+        foreach (var equipment in Enum.GetValues<EquipmentType>())
+            _inventoryOptions.Add(new InventoryOption(equipment, EquipmentDisplayName(equipment)));
+        InventoryList.ItemsSource = _inventoryOptions;
 
         foreach (var evidence in GhostDatabase.EvidenceTypes)
         {
@@ -90,7 +126,8 @@ public partial class MainWindow : Window
     {
         if (CustomEvidenceLabel is null)
             return;
-        var isCustom = DifficultyPicker.SelectedItem is InvestigationDifficulty.Custom;
+        var isCustom = DifficultyPicker.SelectedItem is DifficultyProfile
+            { Difficulty: InvestigationDifficulty.Custom };
         CustomEvidenceLabel.Visibility = isCustom ? Visibility.Visible : Visibility.Collapsed;
         CustomEvidencePicker.Visibility = isCustom ? Visibility.Visible : Visibility.Collapsed;
         RefreshCandidates(announce: true);
@@ -98,12 +135,12 @@ public partial class MainWindow : Window
 
     private void RefreshCandidates(bool announce)
     {
-        if (CandidateList is null || DifficultyPicker.SelectedItem is not InvestigationDifficulty difficulty)
+        if (CandidateList is null || DifficultyPicker.SelectedItem is not DifficultyProfile profile)
             return;
 
         var observed = _evidenceOptions.Where(option => option.IsChecked).Select(option => option.Evidence).ToArray();
         var customSlots = CustomEvidencePicker.SelectedItem is int slots ? slots : 3;
-        var candidates = _evidenceEngine.FindCandidates(observed, difficulty, customSlots);
+        var candidates = _evidenceEngine.FindCandidates(observed, profile.Difficulty, customSlots);
         CandidateList.ItemsSource = candidates;
         CandidateSummary.Text = candidates.Count == 0
             ? "Нет совпадений. Проверьте улики и выбранную сложность."
@@ -147,6 +184,181 @@ public partial class MainWindow : Window
         EndButton.IsEnabled = true;
     }
 
+    private void AddRoomObservation_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(RoomInput.Text) ||
+            RoomSignalPicker.SelectedItem is not RoomSignalOption selectedSignal)
+        {
+            MessageBox.Show(this, "Введите название комнаты и выберите тип наблюдения.",
+                "Нужно указать комнату", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        _roomObservations.Add(new RoomObservation(
+            RoomInput.Text.Trim(), selectedSignal.Signal, DateTimeOffset.Now));
+        RefreshRoomCandidates();
+    }
+
+    private void RefreshRoomCandidates()
+    {
+        var results = _roomFinder.Rank(_roomObservations);
+        RoomCandidatesList.ItemsSource = results.Select(candidate =>
+            $"{candidate.Room} · поддержка {candidate.RelativeSupportPercent:0}% · сигналов {candidate.IndependentSignals} · " +
+            (candidate.MeetsHeuristicThreshold ? "нужно ручное подтверждение" : "данных мало")).ToArray();
+    }
+
+    private void RecordPassage_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(MapPicker.Text) ||
+            string.IsNullOrWhiteSpace(PassageFromInput.Text) ||
+            string.IsNullOrWhiteSpace(PassageToInput.Text))
+        {
+            MapRouteText.Text = "Укажите карту и обе комнаты для записи перехода.";
+            return;
+        }
+
+        try
+        {
+            _mapManager.RecordPassage(MapPicker.Text, PassageFromInput.Text, PassageToInput.Text);
+            MapRouteText.Text = $"Переход записан. Известно комнат: {_mapManager.GetKnownRooms(MapPicker.Text).Count}.";
+        }
+        catch (ArgumentException exception)
+        {
+            MapRouteText.Text = exception.Message;
+        }
+    }
+
+    private void FindRoute_Click(object sender, RoutedEventArgs e)
+    {
+        var route = _mapManager.FindKnownRoute(MapPicker.Text, PassageFromInput.Text, PassageToInput.Text);
+        MapRouteText.Text = route is null
+            ? "Маршрут неизвестен. Исследуйте путь и запишите только наблюдённые переходы."
+            : "Маршрут по записанным переходам: " + string.Join(" → ", route);
+    }
+
+    private void PlanInventory_Click(object sender, RoutedEventArgs e)
+    {
+        if (InventoryGoalPicker.SelectedItem is not InventoryGoalOption goal ||
+            InventorySlotsPicker.SelectedItem is not int slots)
+            return;
+
+        var inventory = new InventorySnapshot(
+            slots,
+            _inventoryOptions.Where(item => item.IsAvailable).Select(item => item.Equipment).ToHashSet(),
+            _inventoryOptions.Where(item => item.IsCarried).Select(item => item.Equipment).ToHashSet(),
+            _inventoryOptions.Where(item => item.IsDeployed).Select(item => item.Equipment).ToHashSet());
+        var observed = _evidenceOptions.Where(option => option.IsChecked).Select(option => option.Evidence).ToHashSet();
+        var plan = _inventoryManager.Plan(
+            inventory,
+            goal.Goal,
+            GhostDatabase.EvidenceTypes.Where(evidence => !observed.Contains(evidence)));
+
+        var firstTrip = plan.FirstTrip.Count == 0 ? "ничего" :
+            string.Join(", ", plan.FirstTrip.Select(EquipmentDisplayName));
+        var laterTrips = plan.LaterTrips.Count == 0 ? string.Empty :
+            $"; последующие походы: {string.Join(", ", plan.LaterTrips.Select(EquipmentDisplayName))}";
+        var unavailable = plan.Unavailable.Count == 0 ? string.Empty :
+            $"; недоступно: {string.Join(", ", plan.Unavailable.Select(EquipmentDisplayName))}";
+        InventoryPlanText.Text =
+            $"Первый поход: {firstTrip}{laterTrips}{unavailable}. Походов по плану: {plan.EstimatedTrips}.";
+    }
+
+    private void StartBot_Click(object sender, RoutedEventArgs e)
+    {
+        if (ModePicker.SelectedItem is not ModeOption selectedMode)
+            return;
+
+        var confirmed = InvestigationConfirmed.IsChecked == true;
+        var observation = new GameStateObservation(
+            confirmed ? ObservedGamePhase.Investigation : ObservedGamePhase.Unknown,
+            confirmed ? 1 : 0,
+            confirmed,
+            confirmed,
+            DateTimeOffset.Now);
+        var result = _autonomousController.Start(
+            selectedMode.Mode, observation, DateTimeOffset.Now,
+            hasValidatedVision: false, hasInputBackend: false);
+        BotStatusText.Text = result.Message;
+        LogDecision(result.Message);
+
+        if (result.Status != ControllerStatus.Running ||
+            selectedMode.Mode != AutonomyMode.Assisted)
+        {
+            CurrentActionText.Text = selectedMode.Mode == AutonomyMode.Autonomous
+                ? "Автономное управление заблокировано до появления проверенного vision/input модулей."
+                : "В ручном режиме бот не выполняет игровые действия.";
+            return;
+        }
+
+        var observed = _evidenceOptions.Where(option => option.IsChecked).Select(option => option.Evidence).ToArray();
+        var candidates = CandidateList.Items.Cast<GhostCandidate>().ToArray();
+        var rooms = _roomFinder.Rank(_roomObservations);
+        var step = _investigationPlanner.SuggestNext(
+            ObservedGamePhase.Investigation, candidates, observed, rooms);
+        CurrentActionText.Text = $"{step.Title}. {step.Reason}";
+        LogDecision(CurrentActionText.Text);
+    }
+
+    private void PauseBot_Click(object sender, RoutedEventArgs e)
+    {
+        var now = DateTimeOffset.Now;
+        var result = _autonomousController.Status == ControllerStatus.Paused
+            ? _autonomousController.Resume(CreateCurrentObservation(now), now)
+            : _autonomousController.Pause(now);
+        BotStatusText.Text = result.Message;
+        LogDecision(result.Message);
+    }
+
+    private void StopBot_Click(object sender, RoutedEventArgs e)
+    {
+        var result = _autonomousController.Stop(DateTimeOffset.Now);
+        BotStatusText.Text = result.Message;
+        CurrentActionText.Text = "Действие остановлено.";
+        LogDecision(result.Message);
+    }
+
+    private void EmergencyStop_Click(object sender, RoutedEventArgs e)
+    {
+        var result = _autonomousController.EmergencyStop(DateTimeOffset.Now);
+        BotStatusText.Text = result.Message;
+        CurrentActionText.Text = "Аварийная остановка активна.";
+        LogDecision(result.Message);
+    }
+
+    private GameStateObservation CreateCurrentObservation(DateTimeOffset now)
+    {
+        var confirmed = InvestigationConfirmed.IsChecked == true;
+        return new GameStateObservation(
+            confirmed ? ObservedGamePhase.Investigation : ObservedGamePhase.Unknown,
+            confirmed ? 1 : 0,
+            confirmed,
+            confirmed,
+            now);
+    }
+
+    private void LogDecision(string message)
+    {
+        DecisionLog.Items.Insert(0, $"{DateTimeOffset.Now:HH:mm:ss} · {message}");
+        while (DecisionLog.Items.Count > 100)
+            DecisionLog.Items.RemoveAt(DecisionLog.Items.Count - 1);
+    }
+
+    private static string EquipmentDisplayName(EquipmentType equipment) => equipment switch
+    {
+        EquipmentType.Thermometer => "Термометр",
+        EquipmentType.EmfReader => "EMF-ридер",
+        EquipmentType.SpiritBox => "Spirit Box",
+        EquipmentType.UltravioletLight => "УФ-фонарь",
+        EquipmentType.WritingBook => "Книга",
+        EquipmentType.DotsProjector => "D.O.T.S.",
+        EquipmentType.VideoCamera => "Видеокамера",
+        EquipmentType.SmudgeSticks => "Благовоние",
+        EquipmentType.Lighter => "Зажигалка",
+        EquipmentType.Crucifix => "Распятие",
+        EquipmentType.Salt => "Соль",
+        _ => throw new ArgumentOutOfRangeException(nameof(equipment))
+    };
+
     private async void End_Click(object sender, RoutedEventArgs e)
     {
         if (_startedAt is null)
@@ -165,7 +377,11 @@ public partial class MainWindow : Window
             RoomInput.Text.Trim(),
             candidate?.Ghost.Name ?? "Не указан",
             ContractSuccessful.IsChecked == true,
-            experience);
+            experience,
+            (DifficultyPicker.SelectedItem as DifficultyProfile)?.DisplayName ?? "Не указана",
+            _startedAt is { } startedAt
+                ? Math.Max(0, (DateTimeOffset.Now - startedAt).TotalMinutes)
+                : 0);
         _history.Add(record);
         try
         {
@@ -178,6 +394,7 @@ public partial class MainWindow : Window
         }
         catch (Exception exception)
         {
+            _history.Remove(record);
             AppData.Log(exception);
             FooterStatus.Text = "Не удалось сохранить историю контракта. Подробности записаны в журнал ошибок.";
             MessageBox.Show(this, exception.Message, "Ошибка сохранения", MessageBoxButton.OK, MessageBoxImage.Error);
@@ -288,7 +505,8 @@ public partial class MainWindow : Window
     {
         var statistics = ExperienceTracker.Summarize(_history);
         StatisticsText.Text =
-            $"Контракты: {statistics.Contracts} · Успех: {statistics.SuccessRatePercent:0.#}% · XP: {statistics.TotalExperience}";
+            $"Контракты: {statistics.Contracts} · Успех: {statistics.SuccessRatePercent:0.#}% · " +
+            $"XP: {statistics.TotalExperience} · XP/мин: {statistics.ExperiencePerMinute:0.#}";
     }
 
     private sealed class EvidenceOption
@@ -311,5 +529,24 @@ public partial class MainWindow : Window
             _isChecked = value;
             Changed?.Invoke(this, EventArgs.Empty);
         }
+    }
+
+    private sealed record ModeOption(AutonomyMode Mode, string DisplayName);
+    private sealed record RoomSignalOption(RoomSignal Signal, string DisplayName);
+    private sealed record InventoryGoalOption(InvestigationGoal Goal, string DisplayName);
+
+    private sealed class InventoryOption
+    {
+        public InventoryOption(EquipmentType equipment, string displayName)
+        {
+            Equipment = equipment;
+            DisplayName = displayName;
+        }
+
+        public EquipmentType Equipment { get; }
+        public string DisplayName { get; }
+        public bool IsAvailable { get; set; }
+        public bool IsCarried { get; set; }
+        public bool IsDeployed { get; set; }
     }
 }

@@ -1,5 +1,9 @@
+using PhasmoSoloXP.Core.Autonomy;
+using PhasmoSoloXP.Core.Difficulty;
 using PhasmoSoloXP.Core.Evidence;
 using PhasmoSoloXP.Core.Ghosts;
+using PhasmoSoloXP.Core.Inventory;
+using PhasmoSoloXP.Core.Rooms;
 using PhasmoSoloXP.Core.XP;
 
 var checks = new (string Name, Action Run)[]
@@ -8,6 +12,14 @@ var checks = new (string Name, Action Run)[]
     ("Mimic fake orbs do not count as real evidence", TestMimic),
     ("impossible clue combination returns no candidates", TestImpossibleEvidence),
     ("limited evidence still retains compatible candidates", TestLimitedEvidence),
+    ("difficulty evidence counts are explicit", TestDifficultyProfiles),
+    ("evidence advisor recommends a discriminating check", TestEvidenceAdvisor),
+    ("room signals require independent support", TestRoomFinder),
+    ("map routes use only observed passages", TestMapManager),
+    ("inventory plans respect capacity and deployed items", TestInventoryPlanner),
+    ("controller blocks unverified and autonomous modes", TestAutonomySafety),
+    ("XP optimizer requires explicit risk estimates", TestXpOptimizer),
+    ("assisted planner recommends a useful next step", TestInvestigationPlanner),
     ("experience statistics handle empty history and success rate", TestExperience)
 };
 
@@ -48,13 +60,13 @@ static void TestMimic()
         EvidenceType.FreezingTemperatures,
         EvidenceType.SpiritBox
     };
-    var candidates = engine.FindCandidates(clues, InvestigationDifficulty.Standard);
+    var candidates = engine.FindCandidates(clues, InvestigationDifficulty.Professional);
     Equal(1, candidates.Count);
     Equal("The Mimic", candidates[0].Ghost.Name);
 
     var realCluesOnly = engine.FindCandidates(
         [EvidenceType.Ultraviolet, EvidenceType.FreezingTemperatures, EvidenceType.SpiritBox],
-        InvestigationDifficulty.Standard);
+        InvestigationDifficulty.Professional);
     True(realCluesOnly.Any(candidate => candidate.Ghost.Name == "The Mimic"));
 }
 
@@ -62,7 +74,7 @@ static void TestImpossibleEvidence()
 {
     var candidates = new EvidenceEngine().FindCandidates(
         [EvidenceType.Dots, EvidenceType.SpiritBox, EvidenceType.FreezingTemperatures],
-        InvestigationDifficulty.Standard);
+        InvestigationDifficulty.Professional);
     True(candidates.Count == 0);
 }
 
@@ -88,14 +100,184 @@ static void TestExperience()
 
     var records = new[]
     {
-        new ContractRecord(DateTimeOffset.UtcNow, "Map", "Room", "Spirit", true, 120),
-        new ContractRecord(DateTimeOffset.UtcNow, "Map", "Room", "Spirit", false, 50)
+        new ContractRecord(DateTimeOffset.UtcNow, "Map", "Room", "Spirit", true, 120, "Professional", 1),
+        new ContractRecord(DateTimeOffset.UtcNow, "Map", "Room", "Spirit", false, 50, "Professional", 2),
+        new ContractRecord(DateTimeOffset.UtcNow, "Map", "Room", "Spirit", false, 500, "Professional")
     };
     var statistics = ExperienceTracker.Summarize(records);
-    Equal(2, statistics.Contracts);
+    Equal(3, statistics.Contracts);
     Equal(1, statistics.SuccessfulContracts);
-    Equal(170, statistics.TotalExperience);
-    Equal(50d, statistics.SuccessRatePercent);
+    Equal(670, statistics.TotalExperience);
+    Near(100d / 3, statistics.SuccessRatePercent);
+    Equal(3d, statistics.TrackedMinutes);
+    Equal(170, statistics.TrackedExperience);
+    Near(170d / 3, statistics.ExperiencePerMinute);
+}
+
+static void TestDifficultyProfiles()
+{
+    Equal(3, DifficultyManager.GetProfile(InvestigationDifficulty.Amateur).EvidenceSlots);
+    Equal(3, DifficultyManager.GetProfile(InvestigationDifficulty.Intermediate).EvidenceSlots);
+    Equal(3, DifficultyManager.GetProfile(InvestigationDifficulty.Professional).EvidenceSlots);
+    Equal(2, DifficultyManager.GetProfile(InvestigationDifficulty.Nightmare).EvidenceSlots);
+    Equal(1, DifficultyManager.GetProfile(InvestigationDifficulty.Insanity).EvidenceSlots);
+    Equal(0, DifficultyManager.GetProfile(InvestigationDifficulty.Custom, 0).EvidenceSlots);
+    Throws<ArgumentOutOfRangeException>(() =>
+        DifficultyManager.GetProfile(InvestigationDifficulty.Custom, 4));
+}
+
+static void TestEvidenceAdvisor()
+{
+    var candidates = new[]
+    {
+        new GhostCandidate(GhostDatabase.All.Single(ghost => ghost.Name == "Banshee"), 50, ""),
+        new GhostCandidate(GhostDatabase.All.Single(ghost => ghost.Name == "Demon"), 50, "")
+    };
+    var recommendation = new EvidenceAdvisor().RecommendNext(candidates, []);
+    True(recommendation is not null);
+    True(recommendation!.InformationGainBits > 0);
+    Equal(1, recommendation.CandidatesWithEvidence);
+    Equal(1, recommendation.CandidatesWithoutEvidence);
+}
+
+static void TestRoomFinder()
+{
+    var now = DateTimeOffset.UtcNow;
+    var finder = new RoomFinder(minimumIndependentSignals: 3);
+    var repeatedSignal = finder.Rank([
+        new RoomObservation("Kitchen", RoomSignal.GhostInteraction, now),
+        new RoomObservation("Kitchen", RoomSignal.GhostInteraction, now.AddSeconds(1))
+    ]);
+    Equal(1, repeatedSignal.Single().IndependentSignals);
+    True(!repeatedSignal.Single().MeetsHeuristicThreshold);
+
+    var corroborated = finder.Rank([
+        new RoomObservation("Kitchen", RoomSignal.TemperatureDrop, now),
+        new RoomObservation("Kitchen", RoomSignal.EmfReading, now.AddSeconds(1)),
+        new RoomObservation("Kitchen", RoomSignal.GhostEvent, now.AddSeconds(2))
+    ]);
+    True(corroborated.Single().MeetsHeuristicThreshold);
+    var zeroWeight = finder.Rank([
+        new RoomObservation("Hall", RoomSignal.TemperatureDrop, now, 0),
+        new RoomObservation("Hall", RoomSignal.EmfReading, now, 0),
+        new RoomObservation("Hall", RoomSignal.GhostEvent, now, 0)
+    ]);
+    True(!zeroWeight.Single().MeetsHeuristicThreshold);
+}
+
+static void TestMapManager()
+{
+    var manager = new MapManager();
+    True(manager.FindKnownRoute("Map", "A", "B") is null);
+    manager.RecordPassage("Map", "A", "Hall");
+    manager.RecordPassage("Map", "Hall", "B");
+    var route = manager.FindKnownRoute("Map", "A", "B");
+    True(route is not null);
+    Equal("A,Hall,B", string.Join(',', route!));
+}
+
+static void TestInventoryPlanner()
+{
+    var planner = new InventoryManager();
+    var snapshot = new InventorySnapshot(
+        1,
+        Enum.GetValues<EquipmentType>().ToHashSet(),
+        new HashSet<EquipmentType>(),
+        new HashSet<EquipmentType> { EquipmentType.EmfReader });
+    var plan = planner.Plan(snapshot, InvestigationGoal.FindMissingEvidence,
+        [EvidenceType.EmfLevel5, EvidenceType.Ultraviolet, EvidenceType.GhostOrb]);
+    Equal<int?>(2, plan.EstimatedTrips);
+    Equal(1, plan.FirstTrip.Count);
+    Equal(1, plan.LaterTrips.Count);
+    True(!plan.FirstTrip.Contains(EquipmentType.EmfReader));
+
+    var fullHands = planner.Plan(
+        new InventorySnapshot(1,
+            Enum.GetValues<EquipmentType>().ToHashSet(),
+            new HashSet<EquipmentType> { EquipmentType.Salt },
+            new HashSet<EquipmentType>()),
+        InvestigationGoal.PrepareForHunt);
+    Equal(0, fullHands.FreeSlots);
+    True(fullHands.EstimatedTrips is null);
+
+    var missing = planner.Plan(
+        new InventorySnapshot(2, new HashSet<EquipmentType>(), new HashSet<EquipmentType>(), new HashSet<EquipmentType>()),
+        InvestigationGoal.PrepareForHunt);
+    Equal(3, missing.Unavailable.Count);
+}
+
+static void TestAutonomySafety()
+{
+    var controller = new AutonomousController();
+    var now = DateTimeOffset.UtcNow;
+    var unconfirmed = new GameStateObservation(
+        ObservedGamePhase.Investigation, 1, true, false, now);
+    Equal(ControllerStatus.Blocked,
+        controller.Start(AutonomyMode.Assisted, unconfirmed, now, false, false).Status);
+
+    var confirmed = unconfirmed with { UserConfirmed = true };
+    Equal(ControllerStatus.Running,
+        controller.Start(AutonomyMode.Assisted, confirmed, now, false, false).Status);
+    Equal(ControllerStatus.Paused, controller.Pause(now).Status);
+    Equal(ControllerStatus.Blocked,
+        controller.Resume(confirmed with { GameIsForeground = false }, now).Status);
+
+    var staleController = new AutonomousController();
+    Equal(ControllerStatus.Blocked,
+        staleController.Start(AutonomyMode.Assisted, confirmed with { ObservedAt = now.AddSeconds(-10) }, now,
+            false, false).Status);
+
+    var freshController = new AutonomousController();
+    var autonomous = freshController.Start(AutonomyMode.Autonomous, confirmed, now, false, false);
+    Equal(ControllerStatus.Blocked, autonomous.Status);
+    True(autonomous.Message.Contains("Автономный режим отключён", StringComparison.Ordinal));
+
+    Equal(ControllerStatus.EmergencyStopped, freshController.EmergencyStop(now).Status);
+    Equal(ControllerStatus.EmergencyStopped,
+        freshController.Start(AutonomyMode.Manual, confirmed, now, false, false).Status);
+    Equal(ControllerStatus.Stopped, freshController.Stop(now).Status);
+}
+
+static void TestXpOptimizer()
+{
+    var ranked = XPOptimizer.RankOffers([
+        new ContractOffer("Safe", 100, 10, 0.9),
+        new ContractOffer("Fast", 70, 5, 0.7)
+    ]);
+    Equal("Fast", ranked[0].Name);
+    Near(9.8, ranked[0].ExpectedExperiencePerMinute);
+
+    Throws<ArgumentException>(() => XPOptimizer.RankOffers([
+        new ContractOffer("Unknown risk", 100, 10, null)
+    ]));
+
+    var history = new[]
+    {
+        new ContractRecord(DateTimeOffset.UtcNow, "A", "B", "Spirit", true, 50, "Professional"),
+        new ContractRecord(DateTimeOffset.UtcNow, "A", "B", "Spirit", false, 10, "Professional")
+    };
+    var rate = XPOptimizer.HistoricalSuccessRate(history, "Professional", out var samples);
+    Equal(2, samples);
+    Equal(0.5, rate!.Value);
+    True(XPOptimizer.HistoricalSuccessRate(history, "Insanity", out samples) is null);
+    Equal(0, samples);
+}
+
+static void TestInvestigationPlanner()
+{
+    var candidates = new[]
+    {
+        new GhostCandidate(GhostDatabase.All.Single(ghost => ghost.Name == "Banshee"), 50, ""),
+        new GhostCandidate(GhostDatabase.All.Single(ghost => ghost.Name == "Demon"), 50, "")
+    };
+    var planner = new InvestigationPlanner();
+    var outsideInvestigation = planner.SuggestNext(
+        ObservedGamePhase.MainMenu, candidates, [], []);
+    True(outsideInvestigation.Title.Contains("Подтвердите", StringComparison.Ordinal));
+
+    var step = planner.SuggestNext(
+        ObservedGamePhase.Investigation, candidates, [], [new RoomCandidate("Kitchen", 100, 3, 3, true, "")]);
+    True(step.Title.Contains("Проверьте улику", StringComparison.Ordinal));
 }
 
 static void True(bool condition)
@@ -108,4 +290,23 @@ static void Equal<T>(T expected, T actual)
 {
     if (!EqualityComparer<T>.Default.Equals(expected, actual))
         throw new InvalidOperationException($"Expected {expected}, got {actual}.");
+}
+
+static void Near(double expected, double actual)
+{
+    if (Math.Abs(expected - actual) > 0.0001)
+        throw new InvalidOperationException($"Expected {expected}, got {actual}.");
+}
+
+static void Throws<TException>(Action action) where TException : Exception
+{
+    try
+    {
+        action();
+    }
+    catch (TException)
+    {
+        return;
+    }
+    throw new InvalidOperationException($"Expected {typeof(TException).Name}.");
 }
