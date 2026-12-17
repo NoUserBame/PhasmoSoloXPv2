@@ -1,0 +1,14 @@
+using PhasmoSoloXP.Core.Evidence;
+
+namespace PhasmoSoloXP.Core.Ghosts;
+
+public sealed record GhostProfile(
+    string Name,
+    IReadOnlySet<EvidenceType> Evidence,
+    string Behavior,
+    EvidenceType? GuaranteedEvidence = null,
+    IReadOnlySet<EvidenceType>? FakeEvidence = null)
+{
+    public IReadOnlySet<EvidenceType> SpecialEvidence =>
+        FakeEvidence ?? (IReadOnlySet<EvidenceType>)new HashSet<EvidenceType>();
+}
