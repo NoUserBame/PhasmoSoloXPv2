@@ -40,6 +40,9 @@ public sealed record InventoryPlan(
 
 public sealed class InventoryManager
 {
+    public const int MinimumCarrySlots = 1;
+    public const int MaximumCarrySlots = 10;
+
     public InventoryPlan Plan(
         InventorySnapshot inventory,
         InvestigationGoal goal,
@@ -49,8 +52,9 @@ public sealed class InventoryManager
         ArgumentNullException.ThrowIfNull(inventory.Available);
         ArgumentNullException.ThrowIfNull(inventory.Carried);
         ArgumentNullException.ThrowIfNull(inventory.Deployed);
-        if (inventory.CarrySlots is < 1 or > 10)
-            throw new ArgumentOutOfRangeException(nameof(inventory), "Carry slots must be between 1 and 10.");
+        if (inventory.CarrySlots is < MinimumCarrySlots or > MaximumCarrySlots)
+            throw new ArgumentOutOfRangeException(nameof(inventory),
+                $"Carry slots must be between {MinimumCarrySlots} and {MaximumCarrySlots}.");
         if (inventory.Carried.Count > inventory.CarrySlots)
             throw new ArgumentException("Carried items cannot exceed the available slots.", nameof(inventory));
 
@@ -91,9 +95,32 @@ public sealed class InventoryManager
                 : "План учитывает переносимые и уже установленные предметы; действия выполняет игрок.");
     }
 
+    public InventoryPlan Plan(
+        InventorySnapshot inventory,
+        InvestigationGoal goal,
+        IReadOnlyList<EvidenceType> missingEvidence,
+        IReadOnlyList<EvidenceType> candidateEvidence,
+        int availableEvidenceSlots)
+    {
+        ArgumentNullException.ThrowIfNull(missingEvidence);
+        ArgumentNullException.ThrowIfNull(candidateEvidence);
+        if (availableEvidenceSlots is < 0 or > 3)
+            throw new ArgumentOutOfRangeException(nameof(availableEvidenceSlots),
+                "Available evidence slots must be between 0 and 3.");
+
+        var prioritizedEvidence = candidateEvidence
+            .Distinct()
+            .Concat(missingEvidence.Distinct())
+            .Distinct()
+            .Take(Math.Max(availableEvidenceSlots, 1))
+            .ToArray();
+        return Plan(inventory, goal, prioritizedEvidence);
+    }
+
     private static EquipmentType[] GetEvidenceEquipment(IEnumerable<EvidenceType>? evidence)
     {
-        ArgumentNullException.ThrowIfNull(evidence);
+        if (evidence is null)
+            return [];
         return evidence.Distinct().Select(type => type switch
         {
             EvidenceType.EmfLevel5 => EquipmentType.EmfReader,

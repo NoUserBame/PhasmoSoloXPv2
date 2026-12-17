@@ -1,4 +1,6 @@
 using System.Collections.ObjectModel;
+using System.Windows.Threading;
+using System.Windows.Media;
 using System.Windows;
 using System.Windows.Controls;
 using PhasmoSoloXP.Core.Autonomy;
@@ -6,6 +8,7 @@ using PhasmoSoloXP.Core.Behavior;
 using PhasmoSoloXP.Core.Difficulty;
 using PhasmoSoloXP.Core.Evidence;
 using PhasmoSoloXP.Core.Ghosts;
+using PhasmoSoloXP.Core.Game;
 using PhasmoSoloXP.Core.Inventory;
 using PhasmoSoloXP.Core.Rooms;
 using PhasmoSoloXP.Core.XP;
@@ -21,6 +24,7 @@ public partial class MainWindow : Window
     private readonly InventoryManager _inventoryManager = new();
     private readonly AutonomousController _autonomousController = new();
     private readonly InvestigationPlanner _investigationPlanner = new();
+    private readonly GameProcessManager _gameProcessManager = new();
     private readonly ContractHistoryStore _historyStore = new(AppData.HistoryPath);
     private readonly SapiVoiceAssistant _voiceAssistant = new();
     private readonly List<ContractRecord> _history = [];
@@ -33,6 +37,10 @@ public partial class MainWindow : Window
     private string[]? _previousCandidateNames;
     private string? _selectedGhostName;
     private bool _loadingSettings = true;
+    private GameConnectionStatus _gameConnection = new(
+        GameConnectionState.Disconnected, "", null, "",
+        "Игра не подключена.");
+    private readonly DispatcherTimer _gameMonitor = new() { Interval = TimeSpan.FromSeconds(2) };
 
     public MainWindow()
     {
@@ -77,6 +85,10 @@ public partial class MainWindow : Window
             _evidenceOptions.Add(option);
         }
         EvidenceList.ItemsSource = _evidenceOptions;
+        RefreshProcesses();
+        _gameMonitor.Tick += GameMonitor_Tick;
+        _gameMonitor.Start();
+        Closed += (_, _) => _gameMonitor.Stop();
         Loaded += MainWindow_Loaded;
         RefreshCandidates(announce: false);
     }
@@ -240,27 +252,85 @@ public partial class MainWindow : Window
     {
         if (InventoryGoalPicker.SelectedItem is not InventoryGoalOption goal ||
             InventorySlotsPicker.SelectedItem is not int slots)
+        {
+            ShowInventoryError("Сначала выберите цель и количество предметов за поход.");
             return;
+        }
+        if (MapPicker.SelectedItem is null && string.IsNullOrWhiteSpace(MapPicker.Text))
+        {
+            ShowInventoryError("Выберите карту перед расчётом снаряжения.");
+            return;
+        }
+        if (DifficultyPicker.SelectedItem is not DifficultyProfile)
+        {
+            ShowInventoryError("Выберите сложность перед расчётом снаряжения.");
+            return;
+        }
+        if (_inventoryOptions.Count == 0)
+        {
+            ShowInventoryError("Список снаряжения пуст; данные предметов недоступны.");
+            return;
+        }
 
-        var inventory = new InventorySnapshot(
-            slots,
-            _inventoryOptions.Where(item => item.IsAvailable).Select(item => item.Equipment).ToHashSet(),
-            _inventoryOptions.Where(item => item.IsCarried).Select(item => item.Equipment).ToHashSet(),
-            _inventoryOptions.Where(item => item.IsDeployed).Select(item => item.Equipment).ToHashSet());
-        var observed = _evidenceOptions.Where(option => option.IsChecked).Select(option => option.Evidence).ToHashSet();
-        var plan = _inventoryManager.Plan(
-            inventory,
-            goal.Goal,
-            GhostDatabase.EvidenceTypes.Where(evidence => !observed.Contains(evidence)));
+        try
+        {
+            var inventory = new InventorySnapshot(
+                slots,
+                _inventoryOptions.Where(item => item.IsAvailable).Select(item => item.Equipment).ToHashSet(),
+                _inventoryOptions.Where(item => item.IsCarried).Select(item => item.Equipment).ToHashSet(),
+                _inventoryOptions.Where(item => item.IsDeployed).Select(item => item.Equipment).ToHashSet());
+            var observed = _evidenceOptions.Where(option => option.IsChecked)
+                .Select(option => option.Evidence).ToHashSet();
+            var missingEvidence = GhostDatabase.EvidenceTypes
+                .Where(evidence => !observed.Contains(evidence)).ToArray();
+            var candidates = CandidateList.Items.Cast<GhostCandidate>()
+                .Select(candidate => candidate.Ghost)
+                .ToArray();
+            var candidateEvidence = candidates
+                .SelectMany(ghost => ghost.Evidence)
+                .Distinct()
+                .ToArray();
+            var profile = (DifficultyProfile)DifficultyPicker.SelectedItem;
 
-        var firstTrip = plan.FirstTrip.Count == 0 ? "ничего" :
-            string.Join(", ", plan.FirstTrip.Select(EquipmentDisplayName));
-        var laterTrips = plan.LaterTrips.Count == 0 ? string.Empty :
-            $"; последующие походы: {string.Join(", ", plan.LaterTrips.Select(EquipmentDisplayName))}";
-        var unavailable = plan.Unavailable.Count == 0 ? string.Empty :
-            $"; недоступно: {string.Join(", ", plan.Unavailable.Select(EquipmentDisplayName))}";
-        InventoryPlanText.Text =
-            $"Первый поход: {firstTrip}{laterTrips}{unavailable}. Походов по плану: {plan.EstimatedTrips}.";
+            var plan = _inventoryManager.Plan(
+                inventory,
+                goal.Goal,
+                missingEvidence,
+                candidateEvidence,
+                profile.EvidenceSlots);
+
+            var firstTrip = plan.FirstTrip.Count == 0 ? "ничего" :
+                string.Join(", ", plan.FirstTrip.Select(EquipmentDisplayName));
+            var laterTrips = plan.LaterTrips.Count == 0 ? "нет" :
+                string.Join(", ", plan.LaterTrips.Select(EquipmentDisplayName));
+            var unavailable = plan.Unavailable.Count == 0 ? "нет" :
+                string.Join(", ", plan.Unavailable.Select(EquipmentDisplayName));
+            var tripCount = plan.EstimatedTrips?.ToString() ?? "освободить слоты";
+            InventoryPlanText.Text =
+                $"Карта: {MapPicker.Text}. Сложность: {profile.DisplayName}. " +
+                $"Принести сейчас: {firstTrip}. Следующими походами: {laterTrips}. " +
+                $"Недоступно: {unavailable}. Походов: {tripCount}. {plan.Explanation}";
+        }
+        catch (ArgumentException exception)
+        {
+            ShowInventoryError("Некорректные данные снаряжения: " + exception.Message, exception);
+        }
+        catch (InvalidOperationException exception)
+        {
+            ShowInventoryError("Не удалось построить план снаряжения: " + exception.Message, exception);
+        }
+        catch (Exception exception)
+        {
+            ShowInventoryError("Неожиданная ошибка расчёта снаряжения.", exception);
+        }
+    }
+
+    private void ShowInventoryError(string message, Exception? exception = null)
+    {
+        if (exception is not null)
+            AppData.Log(exception);
+        InventoryPlanText.Text = "Ошибка расчёта: " + message;
+        FooterStatus.Text = "Расчёт снаряжения остановлен; подробности записаны в журнал ошибок.";
     }
 
     private void StartBot_Click(object sender, RoutedEventArgs e)
@@ -411,6 +481,92 @@ public partial class MainWindow : Window
         _overlay.Activate();
     }
 
+    private void RefreshProcesses_Click(object sender, RoutedEventArgs e) => RefreshProcesses();
+
+    private void RefreshProcesses()
+    {
+        try
+        {
+            var processes = _gameProcessManager.FindProcesses();
+            GameProcessPicker.ItemsSource = processes;
+            GameProcessPicker.DisplayMemberPath = null;
+            GameProcessPicker.SelectedIndex = processes.Count > 0 ? 0 : -1;
+            GameProcessStatus.Text = processes.Count == 0
+                ? "Phasmophobia.exe не запущен."
+                : $"Найдено процессов: {processes.Count}. Выберите нужное окно.";
+            if (processes.Count == 0)
+                UpdateProcessConnection(new GameConnectionStatus(
+                    GameConnectionState.Disconnected, "", null, "",
+                    "Phasmophobia.exe не запущен."));
+        }
+        catch (Exception exception)
+        {
+            AppData.Log(exception);
+            GameProcessStatus.Text = "Не удалось получить список процессов. Попробуйте обновить.";
+            FooterStatus.Text = "Ошибка поиска процесса. Подробности в журнале ошибок.";
+        }
+    }
+
+    private void ConnectProcess_Click(object sender, RoutedEventArgs e)
+    {
+        if (GameProcessPicker.SelectedItem is not GameProcessOption option)
+        {
+            GameProcessStatus.Text = "Сначала запустите игру и выберите процесс.";
+            return;
+        }
+
+        try
+        {
+            UpdateProcessConnection(_gameProcessManager.Connect(option));
+        }
+        catch (Exception exception)
+        {
+            AppData.Log(exception);
+            UpdateProcessConnection(new GameConnectionStatus(
+                GameConnectionState.Lost, option.ProcessName, option.ProcessId, "",
+                "Не удалось подключиться к выбранному процессу."));
+        }
+    }
+
+    private void DisconnectProcess_Click(object sender, RoutedEventArgs e)
+    {
+        _gameMonitor.Stop();
+        UpdateProcessConnection(new GameConnectionStatus(
+            GameConnectionState.Disconnected, "", null, "",
+            "Подключение отключено пользователем."));
+        _gameMonitor.Start();
+    }
+
+    private void GameMonitor_Tick(object? sender, EventArgs e)
+    {
+        if (_gameConnection.State == GameConnectionState.Connected)
+        {
+            var checkedStatus = _gameProcessManager.Check(_gameConnection);
+            if (checkedStatus.State != _gameConnection.State)
+            {
+                UpdateProcessConnection(checkedStatus);
+                if (checkedStatus.State == GameConnectionState.Lost)
+                    LogDecision("Потеряно подключение к процессу игры.");
+            }
+        }
+    }
+
+    private void UpdateProcessConnection(GameConnectionStatus status)
+    {
+        _gameConnection = status;
+        GameProcessStatus.Text = status.DiagnosticMessage;
+        GameProcessDetails.Text =
+            $"Процесс: {status.ProcessName ?? "—"} · PID: {status.ProcessId?.ToString() ?? "—"} · " +
+            $"Окно: {status.WindowTitle ?? "—"}";
+        GameConnectionIndicator.Fill = status.State switch
+        {
+            GameConnectionState.Connected => new SolidColorBrush(Color.FromRgb(92, 211, 145)),
+            GameConnectionState.Lost => new SolidColorBrush(Color.FromRgb(235, 100, 112)),
+            GameConnectionState.Connecting => new SolidColorBrush(Color.FromRgb(244, 193, 92)),
+            _ => new SolidColorBrush(Color.FromRgb(111, 119, 138))
+        };
+    }
+
     private void UpdateOverlay()
     {
         if (_overlay is null)
@@ -424,13 +580,19 @@ public partial class MainWindow : Window
 
     private void Capture_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new RegionDialog { Owner = this };
-        if (dialog.ShowDialog() != true || dialog.SelectedRegion is not { } region)
-            return;
-
         try
         {
-            new CapturePreviewWindow(ScreenCaptureService.Capture(region)) { Owner = this }.ShowDialog();
+            if (_gameConnection.State == GameConnectionState.Connected &&
+                _gameConnection.ProcessId is { } processId)
+            {
+                new CapturePreviewWindow(ScreenCaptureService.CaptureWindow(processId))
+                    { Owner = this }.ShowDialog();
+                return;
+            }
+
+            var dialog = new RegionDialog { Owner = this };
+            if (dialog.ShowDialog() == true && dialog.SelectedRegion is { } region)
+                new CapturePreviewWindow(ScreenCaptureService.Capture(region)) { Owner = this }.ShowDialog();
         }
         catch (Exception exception)
         {

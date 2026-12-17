@@ -31,10 +31,31 @@
                 <StackPanel>
                     <Border Background="{StaticResource PanelBrush}" CornerRadius="12" Padding="16" Margin="0,0,0,12">
                         <StackPanel>
+                            <DockPanel>
+                                <TextBlock Text="ПОДКЛЮЧЕНИЕ К ИГРЕ" FontSize="12" FontWeight="Bold"
+                                           Foreground="#AAB4CA" VerticalAlignment="Center" />
+                                <Ellipse x:Name="GameConnectionIndicator" DockPanel.Dock="Right"
+                                         Width="10" Height="10" Fill="#6F778A" Margin="6,0,0,0" />
+                            </DockPanel>
+                            <ComboBox x:Name="GameProcessPicker" Margin="0,10,0,4"
+                                      ToolTip="Запущенные подходящие процессы Windows" />
+                            <TextBlock x:Name="GameProcessStatus" Text="Игра не подключена."
+                                       Foreground="#C5CCDA" TextWrapping="Wrap" Margin="3,4" />
+                            <TextBlock x:Name="GameProcessDetails" Text="Процесс: — · PID: —"
+                                       Foreground="#9AA4BA" TextWrapping="Wrap" Margin="3,2" />
+                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                <Button Content="Обновить" Click="RefreshProcesses_Click" />
+                                <Button Content="Подключиться" Click="ConnectProcess_Click" />
+                                <Button Content="Отключиться" Click="DisconnectProcess_Click" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                    <Border Background="{StaticResource PanelBrush}" CornerRadius="12" Padding="16" Margin="0,0,0,12">
+                        <StackPanel>
                             <TextBlock Text="ТЕКУЩЕЕ РАССЛЕДОВАНИЕ" FontSize="12" FontWeight="Bold" Foreground="#AAB4CA" />
                             <TextBlock x:Name="SessionStatus" Text="Не начато" Margin="0,9,0,4" FontSize="16" FontWeight="SemiBold" />
                             <TextBlock Text="Карта" Foreground="#AAB4CA" Margin="0,8,0,0" />
-                            <ComboBox x:Name="MapPicker" IsEditable="True" StaysOpenOnEdit="True" />
+                            <ComboBox x:Name="MapPicker" />
                             <TextBlock Text="Комната призрака (введите вручную)" Foreground="#AAB4CA" Margin="0,5,0,0" />
                             <TextBox x:Name="RoomInput" />
                             <TextBlock Text="Сложность" Foreground="#AAB4CA" Margin="0,5,0,0" />

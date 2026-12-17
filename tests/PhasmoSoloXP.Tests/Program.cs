@@ -1,6 +1,7 @@
 using PhasmoSoloXP.Core.Autonomy;
 using PhasmoSoloXP.Core.Difficulty;
 using PhasmoSoloXP.Core.Evidence;
+using PhasmoSoloXP.Core.Game;
 using PhasmoSoloXP.Core.Ghosts;
 using PhasmoSoloXP.Core.Inventory;
 using PhasmoSoloXP.Core.Rooms;
@@ -14,6 +15,8 @@ var checks = new (string Name, Action Run)[]
     ("limited evidence still retains compatible candidates", TestLimitedEvidence),
     ("difficulty evidence counts are explicit", TestDifficultyProfiles),
     ("evidence advisor recommends a discriminating check", TestEvidenceAdvisor),
+    ("process manager handles absent game safely", TestProcessManager),
+    ("shared dark ComboBox template is present", TestComboBoxStyle),
     ("room signals require independent support", TestRoomFinder),
     ("map routes use only observed passages", TestMapManager),
     ("inventory plans respect capacity and deployed items", TestInventoryPlanner),
@@ -138,6 +141,33 @@ static void TestEvidenceAdvisor()
     True(recommendation!.InformationGainBits > 0);
     Equal(1, recommendation.CandidatesWithEvidence);
     Equal(1, recommendation.CandidatesWithoutEvidence);
+}
+
+static void TestProcessManager()
+{
+    var manager = new GameProcessManager();
+    var processes = manager.FindProcesses();
+    True(processes is not null);
+    var impossible = new GameProcessOption(999999999, "Phasmophobia.exe", "test", true);
+    var status = manager.Connect(impossible);
+    Equal(GameConnectionState.Lost, status.State);
+
+    var connected = new GameConnectionStatus(
+        GameConnectionState.Connected, "Phasmophobia.exe", 999999999, "Test", "Test");
+    var checkedStatus = manager.Check(connected);
+    Equal(GameConnectionState.Lost, checkedStatus.State);
+}
+
+static void TestComboBoxStyle()
+{
+    var resourcePath = "src/PhasmoSoloXP.App/App.xaml";
+    True(File.Exists(resourcePath));
+    var resources = File.ReadAllText(resourcePath);
+    True(resources.Contains("Style TargetType=\"ComboBox\"", StringComparison.Ordinal));
+    True(resources.Contains("ComboBoxItem", StringComparison.Ordinal));
+    True(resources.Contains("IsMouseOver", StringComparison.Ordinal));
+    True(resources.Contains("#171D2B", StringComparison.Ordinal));
+    True(resources.Contains("ComboBoxToggleButton", StringComparison.Ordinal));
 }
 
 static void TestRoomFinder()

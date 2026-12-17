@@ -14,6 +14,8 @@ Windows 10/11 x64 WPF companion for manually tracking a Phasmophobia investigati
 - XP/minute from contracts with recorded durations. XPOptimizer ranks offers only when reward, duration, and success-rate estimates are provided; unknown risk is not guessed.
 - Contract history and settings persist under `%AppData%\PhasmoSoloXP`.
 - Movable always-on-top overlay, optional Windows SAPI speech, and manual desktop-region screenshot capture.
+- Process connection card searches for `Phasmophobia.exe`, can show PID/window diagnostics, and captures the selected window instead of a manually entered desktop rectangle. The process must remain running and have a visible main window.
+- A single WPF ComboBox style controls the normal, hover, popup, selected, and toggle-arrow states in all current dropdowns.
 
 ## Not implemented / safety limits
 

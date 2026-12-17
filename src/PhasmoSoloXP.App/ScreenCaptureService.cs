@@ -52,6 +52,34 @@ internal static class ScreenCaptureService
         }
     }
 
+    public static BitmapSource CaptureWindow(int processId)
+    {
+        if (processId <= 0)
+            throw new ArgumentOutOfRangeException(nameof(processId), "PID must be positive.");
+
+        using var process = System.Diagnostics.Process.GetProcessById(processId);
+        var handle = process.MainWindowHandle;
+        if (handle == IntPtr.Zero)
+            throw new InvalidOperationException("Окно процесса не найдено.");
+        if (!GetWindowRect(handle, out var rect))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Не удалось получить границы окна.");
+        return Capture(new System.Drawing.Rectangle(rect.Left, rect.Top,
+            rect.Right - rect.Left, rect.Bottom - rect.Top));
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(IntPtr window, out Rect rect);
+
     [DllImport("user32.dll", SetLastError = true)]
     private static extern IntPtr GetDC(IntPtr window);
 
